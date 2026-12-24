@@ -1,0 +1,127 @@
+<div align="center">
+
+<img src="docs/icon.png" width="112" alt="Snow Overlay icon">
+
+# Snow Overlay
+
+**讓你的桌面下雪。** 雪會積在螢幕底部，還能親手滾雪球、堆雪人。
+
+[![Release](https://img.shields.io/github/v/release/mitsa-ng/snow-overlay?style=flat-square&color=4f7cc4)](https://github.com/mitsa-ng/snow-overlay/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mitsa-ng/snow-overlay/total?style=flat-square&color=6c8fc9)](https://github.com/mitsa-ng/snow-overlay/releases)
+![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-8aa6d4?style=flat-square)
+![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202-24c8db?style=flat-square)
+
+<br>
+
+<a href="https://github.com/mitsa-ng/snow-overlay/releases/latest/download/SnowOverlay-mac-arm64.dmg"><img src="https://img.shields.io/badge/下載-macOS%20(Apple%20晶片)-1f2937?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
+&nbsp;
+<a href="https://github.com/mitsa-ng/snow-overlay/releases/latest/download/SnowOverlay-windows-x64-setup.exe"><img src="https://img.shields.io/badge/下載-Windows%20(x64)-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+
+<br><br>
+
+<img src="docs/screenshot.png" alt="Snow Overlay screenshot" width="820">
+
+</div>
+
+---
+
+## ✨ 功能
+
+| | |
+|---|---|
+| ❄️ **下雪** | 大小、速度不同的雪花隨風飄落，蓋在所有視窗上面 |
+| 🖱️ **不擋操作** | 滑鼠會直接穿過雪花，照常點擊、打字 |
+| 🏔️ **積雪** | 雪會慢慢積在螢幕底部（Dock／工作列上緣），還會往兩邊滑開 |
+| ☃️ **堆雪人** | 在雪地上拖著滑鼠滾雪球，疊兩顆以上自動長出臉、紅蘿蔔鼻子、樹枝手 |
+| 🪶 **輕量** | 安裝檔只有 2～3 MB，不吃電腦資源 |
+
+## 📦 安裝
+
+| 系統 | 下載 | 說明 |
+|---|---|---|
+| macOS 11 以上（Apple 晶片） | [SnowOverlay-mac-arm64.dmg](https://github.com/mitsa-ng/snow-overlay/releases/latest/download/SnowOverlay-mac-arm64.dmg) | 打開 dmg，把 App 拖進「應用程式」 |
+| Windows 10 / 11（64 位元） | [SnowOverlay-windows-x64-setup.exe](https://github.com/mitsa-ng/snow-overlay/releases/latest/download/SnowOverlay-windows-x64-setup.exe) | 執行安裝程式，照步驟完成 |
+
+所有版本都在 [Releases](https://github.com/mitsa-ng/snow-overlay/releases) 頁面。
+
+> [!NOTE]
+> **第一次打開被擋住？** 這個 App 沒有經過 Apple 公證／Microsoft 簽章，系統會先擋一下：
+> - **macOS**：在 App 上按右鍵 →「打開」→ 再按一次「打開」。或到「系統設定 → 隱私權與安全性」按「強制打開」。
+> - **Windows**：出現「Windows 已保護您的電腦」時，按「其他資訊」→「仍要執行」。
+
+## 🎮 怎麼玩
+
+打開後雪就會開始下，控制都在**選單列（macOS）／系統匣（Windows）的雪花圖示**裡：
+
+| 選單 | 作用 |
+|---|---|
+| **堆雪人模式** | 開啟後可以用滑鼠堆雪人（這時點不到桌面，堆完按 `Esc` 離開） |
+| **清除積雪** | 把積雪和雪人全部清掉 |
+| **離開** | 關閉程式 |
+
+**堆雪人的方法**
+
+1. 等雪積一點（大約一分鐘）
+2. 開啟「堆雪人模式」
+3. 在雪地上**按住滑鼠左右拖動**，雪球會沿路吸收積雪越滾越大
+4. 放開滑鼠，雪球會掉下來
+5. 再滾一顆小的，拖到大雪球正上方放開，就變成雪人了 ☃️
+
+## 🛠️ 自己建置
+
+需要 [Rust](https://rustup.rs) 和 [Node.js](https://nodejs.org)。
+
+```bash
+git clone https://github.com/mitsa-ng/snow-overlay.git
+cd snow-overlay
+npm install
+npm run dev            # 開發模式
+npm run build          # 打包目前系統的安裝檔
+```
+
+<details>
+<summary>在 macOS 上打包 Windows 版</summary>
+
+```bash
+brew install nsis
+cargo install --locked cargo-xwin
+rustup target add x86_64-pc-windows-msvc
+npm run build:windows
+```
+
+產出在 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。
+
+</details>
+
+<details>
+<summary>macOS 簽名</summary>
+
+設定環境變數 `APPLE_SIGNING_IDENTITY` 為鑰匙圈裡的憑證名稱，`npm run build` 就會自動簽名：
+
+```bash
+security find-identity -v -p codesigning   # 查看可用的憑證
+APPLE_SIGNING_IDENTITY="Developer ID Application: ..." npm run build
+```
+
+</details>
+
+**想調整雪的效果？** 改 [`src/snow.js`](src/snow.js) 開頭的常數，例如 `PILE_PER_FLAKE` 調大積得更快。執行 `node test_snow.mjs` 可以測試積雪和堆雪人的邏輯。
+
+## 📁 專案結構
+
+```
+snow-overlay/
+├── src/                 # 畫面：透明 canvas 上的下雪、積雪、雪人
+│   ├── index.html
+│   └── snow.js
+├── src-tauri/           # Tauri：全螢幕透明視窗、滑鼠穿透、選單列圖示
+│   ├── src/main.rs
+│   └── tauri.conf.json
+└── test_snow.mjs        # 無頭邏輯測試
+```
+
+## 已知限制
+
+- 只會在主螢幕下雪
+- 雪不會積在視窗頂端
+- macOS 版目前只有 Apple 晶片版本

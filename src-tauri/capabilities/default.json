@@ -1,0 +1,5 @@
+{
+  "identifier": "default",
+  "windows": ["snow"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "snow-overlay",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:windows": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
