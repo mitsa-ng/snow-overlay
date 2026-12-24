@@ -4,7 +4,7 @@
 
 # Snow Overlay
 
-**讓你的桌面下雪。** 雪會積在螢幕底部，還能親手滾雪球、堆雪人。
+**讓你的桌面下雪。** 雪會積在螢幕底部，還能親手堆雪人、種聖誕樹、掛裝飾。
 
 [![Release](https://img.shields.io/github/v/release/mitsa-ng/snow-overlay?style=flat-square&color=4f7cc4)](https://github.com/mitsa-ng/snow-overlay/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mitsa-ng/snow-overlay/total?style=flat-square&color=6c8fc9)](https://github.com/mitsa-ng/snow-overlay/releases)
@@ -33,6 +33,8 @@
 | 🖱️ **不擋操作** | 滑鼠會直接穿過雪花，照常點擊、打字 |
 | 🏔️ **積雪** | 雪會慢慢積在螢幕底部（Dock／工作列上緣），還會往兩邊滑開 |
 | ☃️ **堆雪人** | 在雪地上拖著滑鼠滾雪球，疊兩顆以上自動長出臉、紅蘿蔔鼻子、樹枝手 |
+| ✋ **搬動** | 堆好的雪人、雪球、聖誕樹都能拖到別的地方 |
+| 🎄 **聖誕樹** | 點一下就長出一棵積著雪的聖誕樹，再掛上會閃的彩球、放上星星 |
 | 🪶 **輕量** | 安裝檔只有 2～3 MB，不吃電腦資源 |
 
 ## 📦 安裝
@@ -55,9 +57,18 @@
 
 | 選單 | 作用 |
 |---|---|
-| **堆雪人模式** | 開啟後可以用滑鼠堆雪人（這時點不到桌面，堆完按 `Esc` 離開） |
+| **堆雪人模式** | 開啟後螢幕上方會出現工具列，可以用滑鼠堆雪人、種樹（這時點不到桌面，玩完按 `Esc` 離開） |
 | **清除積雪** | 把積雪和雪人全部清掉 |
 | **離開** | 關閉程式 |
+
+**工具列**（也可以按數字鍵切換）
+
+| 工具 | 按鍵 | 用法 |
+|---|---|---|
+| ⛄ 滾雪球 | `1` | 在雪地上按住左右拖動滾雪球，放開就落下 |
+| ✋ 移動 | `2` | 拖動雪人、雪球或聖誕樹；抓雪人最底下那顆，整個雪人一起搬 |
+| 🎄 種樹 | `3` | 點一下種一棵聖誕樹 |
+| ✨ 裝飾 | `4` | 點樹上掛彩球（顏色會輪流換），點樹頂放星星 |
 
 **堆雪人的方法**
 
@@ -105,7 +116,7 @@ APPLE_SIGNING_IDENTITY="Developer ID Application: ..." npm run build
 
 </details>
 
-**想調整雪的效果？** 改 [`src/snow.js`](src/snow.js) 開頭的常數，例如 `PILE_PER_FLAKE` 調大積得更快。執行 `node test_snow.mjs` 可以測試積雪和堆雪人的邏輯。
+**想調整雪的效果？** 改 [`src/snow.js`](src/snow.js) 開頭的常數，例如 `PILE_PER_FLAKE` 調大積得更快。執行 `node test_snow.mjs` 可以測試積雪、堆雪人、移動和聖誕樹的邏輯。
 
 ## 📁 專案結構
 

@@ -1,4 +1,4 @@
-// 下雪、積雪、堆雪人。全部畫在一張透明 canvas 上。
+// 下雪、積雪、堆雪人、聖誕樹。全部畫在一張透明 canvas 上。
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 const T = window.__TAURI__;
@@ -12,7 +12,12 @@ let W, H, ground, maxPile;
 let flakes = [];
 let balls = [];           // {x, y, r, vy, falling, on: 底下那顆球或 null}
 let held = null;          // 正在滾的雪球
+let trees = [];           // {x, y: 樹根, h, grow: 0~1 種下去的生長動畫, orns: [{fx, fy, color}], star}
+let drag = null;          // 移動中的東西 {items, x, y}
+let tool = 'roll';        // roll 滾雪球／move 移動／tree 種樹／decorate 裝飾
 let building = false;
+const ORN_COLORS = ['#e63946', '#f4c430', '#3a86ff', '#ff70a6', '#9b5de5', '#ffffff'];
+let ornCount = 0;
 let last = performance.now();
 
 const newFlake = (anywhere) => {
@@ -54,7 +59,12 @@ function update(dt, t) {
     const d = ground[i] - ground[i + 1];
     if (Math.abs(d) > 1.5) { ground[i] -= d * 0.2; ground[i + 1] += d * 0.2; }
   }
+  for (const t of trees) {
+    t.grow = Math.min(1, t.grow + dt * 1.5);
+    if (!t.dragging) t.y = surface(t.x); // 樹根跟著雪面
+  }
   for (const b of balls) {
+    if (b.dragging) continue;
     // 底下的雪被挖走或滑走、或底下那顆球在掉，就跟著往下掉
     const unsupported = b.on ? b.on.falling : b.y < surface(b.x) - b.r * 0.85 - 1;
     if (!b.falling && unsupported) { b.falling = true; b.vy = 0; b.on = null; }
@@ -67,7 +77,7 @@ function fall(b, dt) {
   b.y += b.vy * dt;
   let restY = surface(b.x) - b.r * 0.85, on = null;
   for (const o of balls) {
-    if (o === b || o.falling || o.y <= b.y) continue; // 只會落在下方的球上
+    if (o === b || o.falling || o.dragging || o.y <= b.y) continue; // 只會落在下方的球上
     const reach = (b.r + o.r) * 0.9, dx = b.x - o.x;
     if (Math.abs(dx) >= reach) continue;
     const y = o.y - Math.sqrt(reach * reach - dx * dx);
@@ -103,21 +113,94 @@ function drop() {
   held = null;
 }
 
+// ---- 聖誕樹 ----
+const treeH = (t) => t.h * (1 - (1 - t.grow) ** 3);
+
+function inTree(t, x, y) {
+  const h = treeH(t), up = t.y - y;
+  if (up < 0 || up > h) return false;
+  if (up < h * 0.12) return Math.abs(x - t.x) < h * 0.06; // 樹幹
+  return Math.abs(x - t.x) < (h - up) / (h * 0.88) * h * 0.34;
+}
+
+function decorate(x, y) {
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const t = trees[i], h = treeH(t);
+    if (Math.hypot(x - t.x, y - (t.y - h)) < h * 0.12) { t.star = true; return; }
+    if (inTree(t, x, y) && t.y - y > h * 0.15) {
+      t.orns.push({ fx: (x - t.x) / h, fy: (t.y - y) / h, color: ORN_COLORS[ornCount++ % ORN_COLORS.length] });
+      return;
+    }
+  }
+}
+
+// ---- 移動 ----
+function stackOf(b) { // 這顆球和疊在它上面的全部
+  const s = [b];
+  for (let i = 0; i < s.length; i++) for (const o of balls) if (o.on === s[i] && !s.includes(o)) s.push(o);
+  return s;
+}
+
+function grab(x, y) {
+  const b = [...balls].reverse().find((o) => Math.hypot(x - o.x, y - o.y) < o.r);
+  const t = !b && [...trees].reverse().find((o) => inTree(o, x, y));
+  const items = b ? stackOf(b) : t ? [t] : null;
+  if (!items) return;
+  for (const o of items) { o.dragging = true; o.falling = false; }
+  drag = { items, x, y };
+}
+
+function release() {
+  if (!drag) return;
+  for (const o of drag.items) o.dragging = false;
+  const base = drag.items[0];
+  if ('r' in base) { base.falling = true; base.vy = 0; base.on = null; } // 上面的球會跟著掉回去
+  drag = null;
+}
+
 cv.addEventListener('pointerdown', (e) => {
   if (!building) return;
-  held = { x: e.clientX, y: e.clientY, r: 8, on: null };
+  const x = e.clientX, y = e.clientY;
+  if (tool === 'roll') held = { x, y, r: 8, on: null };
+  else if (tool === 'move') grab(x, y);
+  else if (tool === 'tree') trees.push({ x, y: surface(x), h: 120 + Math.random() * 70, grow: 0.05, orns: [], star: false });
+  else if (tool === 'decorate') decorate(x, y);
   cv.setPointerCapture(e.pointerId);
 });
 cv.addEventListener('pointermove', (e) => {
   if (held) roll(e.clientX, e.clientY, Math.hypot(e.movementX, e.movementY));
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    for (const o of drag.items) { o.x += dx; o.y += dy; }
+    drag.x = e.clientX; drag.y = e.clientY;
+  }
 });
-cv.addEventListener('pointerup', drop);
-cv.addEventListener('pointercancel', drop);
+const end = () => { drop(); release(); };
+cv.addEventListener('pointerup', end);
+cv.addEventListener('pointercancel', end);
+
+// ---- 工具列 ----
+const TIPS = {
+  roll: '在雪地上按住拖動滾雪球，放開落下・疊兩顆變雪人',
+  move: '拖動雪人、雪球或聖誕樹',
+  tree: '點一下種一棵聖誕樹',
+  decorate: '點聖誕樹掛彩球，點樹頂放星星',
+};
+const TOOLS = Object.keys(TIPS);
+function setTool(name) {
+  tool = name;
+  document.body.dataset.tool = name;
+  for (const btn of document.querySelectorAll('#toolbar button')) btn.classList.toggle('on', btn.dataset.tool === name);
+  document.getElementById('tip').textContent = TIPS[name] + '・Esc 離開';
+}
+for (const btn of document.querySelectorAll('#toolbar button')) btn.addEventListener('click', () => setTool(btn.dataset.tool));
+addEventListener('keydown', (e) => { if (building && TOOLS[e.key - 1]) setTool(TOOLS[e.key - 1]); });
+setTool('roll');
 
 function setBuilding(on) {
   building = on;
   document.body.classList.toggle('build', on);
-  if (!on) drop();
+  if (!on) end();
 }
 
 addEventListener('keydown', (e) => {
@@ -127,7 +210,7 @@ addEventListener('keydown', (e) => {
 
 if (T) {
   T.event.listen('build-mode', (e) => setBuilding(e.payload));
-  T.event.listen('clear', () => { ground.fill(0); balls = []; });
+  T.event.listen('clear', () => { ground.fill(0); balls = []; trees = []; });
 } else {
   // 在一般瀏覽器裡開 index.html 測試：按 B 切換堆雪人模式
   addEventListener('keydown', (e) => { if (e.key === 'b') setBuilding(!building); });
@@ -185,11 +268,42 @@ function drawSnowman(head) {
   for (let i = 0; i < 3; i++) dot(body.x, body.y - body.r * 0.35 + i * body.r * 0.3, Math.max(1.5, body.r * 0.07), '#333');
 }
 
-function draw() {
+function drawTree(t, time) {
+  const h = treeH(t), { x, y } = t;
+  ctx.fillStyle = '#6b4423';
+  ctx.fillRect(x - h * 0.05, y - h * 0.14, h * 0.1, h * 0.14);
+  for (let i = 0; i < 3; i++) { // 三層樹葉，由下往上
+    const bottom = y - h * (0.12 + i * 0.24), top = bottom - h * 0.42, half = h * 0.34 * (1 - i * 0.24);
+    ctx.fillStyle = ['#1f6f43', '#24804d', '#2a9158'][i];
+    ctx.beginPath(); ctx.moveTo(x - half, bottom); ctx.lineTo(x, top); ctx.lineTo(x + half, bottom); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, .85)'; // 樹枝上的積雪
+    ctx.lineWidth = Math.max(2, h * 0.02);
+    ctx.beginPath(); ctx.moveTo(x - half, bottom); ctx.quadraticCurveTo(x, bottom - h * 0.05, x + half, bottom); ctx.stroke();
+  }
+  t.orns.forEach((o, i) => {
+    ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 3 + i * 1.7); // 一閃一閃
+    dot(x + o.fx * h, y - o.fy * h, Math.max(3, h * 0.035), o.color);
+    ctx.globalAlpha = 1;
+    dot(x + o.fx * h - h * 0.01, y - o.fy * h - h * 0.01, Math.max(1, h * 0.01), 'rgba(255,255,255,.8)');
+  });
+  if (t.star) {
+    const cy = y - h * 0.98, R = h * 0.08;
+    ctx.fillStyle = '#ffd43b';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? R * 0.45 : R;
+      ctx.lineTo(x + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function draw(time = 0) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = 'rgba(255, 255, 255, .9)';
   for (const f of flakes) { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); }
   drawGround();
+  for (const t of trees) drawTree(t, time);
   for (const b of balls) drawBall(b);
   // 疊在別顆上、上面又沒有球的就是雪人頭
   for (const b of balls) if (b.on && !b.falling && !balls.some((o) => o.on === b)) drawSnowman(b);
@@ -200,7 +314,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   update(dt, now / 1000);
-  draw();
+  draw(now / 1000);
   requestAnimationFrame(frame);
 }
 

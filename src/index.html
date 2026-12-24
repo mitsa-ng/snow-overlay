@@ -6,19 +6,34 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
     canvas { display: block; width: 100vw; height: 100vh; }
-    #hint {
+    #toolbar {
       position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
-      padding: 8px 14px; border-radius: 8px; display: none;
-      background: rgba(20, 30, 50, .78); color: #fff;
-      font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      display: none; align-items: center; gap: 6px; padding: 6px 8px;
+      border-radius: 12px; background: rgba(20, 30, 50, .82); color: #fff;
+      font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
     }
+    #toolbar button {
+      border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer;
+      background: transparent; color: inherit; font: inherit;
+    }
+    #toolbar button:hover { background: rgba(255, 255, 255, .12); }
+    #toolbar button.on { background: #fff; color: #1b2a4a; }
+    #tip { padding: 0 6px; opacity: .8; }
     body.build { cursor: crosshair; }
-    body.build #hint { display: block; }
+    body.build[data-tool="move"] { cursor: grab; }
+    body.build #toolbar { display: flex; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div id="hint">堆雪人模式：在雪地上按住滑鼠拖動滾雪球，放開落下・疊兩顆就是雪人・Esc 離開</div>
+  <div id="toolbar">
+    <button data-tool="roll">⛄ 滾雪球 <kbd>1</kbd></button>
+    <button data-tool="move">✋ 移動 <kbd>2</kbd></button>
+    <button data-tool="tree">🎄 種樹 <kbd>3</kbd></button>
+    <button data-tool="decorate">✨ 裝飾 <kbd>4</kbd></button>
+    <span id="tip"></span>
+  </div>
   <script src="snow.js"></script>
 </body>
 </html>
