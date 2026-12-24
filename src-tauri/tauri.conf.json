@@ -20,6 +20,18 @@
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA1MTI3NDg2QUY5NjBEQzcKUldUSERaYXZoblFTQlF2cHVadk5YdDMyM1BydHNDZ1NtT1oxdXVQaFhtbTNrdE5sTEJPbzJqcW8K",
+      "endpoints": [
+        "https://github.com/mitsa-ng/snow-overlay/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

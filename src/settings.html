@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>Snow Overlay 設定</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f7fb; --card: #fff; --line: #dde4ee; --muted: #66758a; --accent: #2f6fdf; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #151b26; --card: #1e2635; --line: #2e384a; --muted: #93a0b4; --accent: #6ea2ff; } }
+    body { margin: 0; padding: 20px 22px; background: var(--bg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; }
+    h1 { font-size: 18px; margin: 0 0 14px; }
+    h2 { font-size: 13px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+    .row { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; }
+    .row + .row { border-top: 1px solid var(--line); }
+    .key { min-width: 110px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: inherit; font: inherit; cursor: pointer; }
+    .key.rec { border-color: var(--accent); color: var(--accent); }
+    #msg { min-height: 21px; margin: 10px 2px 0; color: #d9480f; }
+    #msg.ok { color: #2b8a3e; }
+    .bar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+    button.plain { padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: inherit; font: inherit; cursor: pointer; }
+    button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .hint { color: var(--muted); font-size: 12px; margin: 4px 2px 0; }
+    #guide { display: none; text-align: center; padding-top: 18px; }
+    body.guide #guide { display: block; }
+    body.guide #settings { display: none; }
+    .step { display: none; }
+    .step.on { display: block; }
+    .big { font-size: 46px; margin: 6px 0; }
+    .step p { color: var(--muted); max-width: 400px; margin: 8px auto; }
+    kbd { padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--card); font: 13px ui-monospace, monospace; color: CanvasText; }
+    .dots { margin: 22px 0 14px; }
+    .dots span { display: inline-block; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--line); }
+    .dots span.on { background: var(--accent); }
+  </style>
+</head>
+<body>
+  <section id="guide">
+    <div class="step">
+      <div class="big">❄️</div>
+      <h1>歡迎使用 Snow Overlay</h1>
+      <p>桌面會開始下雪，雪會慢慢積在 <span class="mac">Dock</span><span class="win">工作列</span> 上緣。</p>
+      <p>平常滑鼠會直接穿過雪花，不影響你使用電腦。</p>
+    </div>
+    <div class="step">
+      <div class="big">🔔</div>
+      <h1>選單在這裡</h1>
+      <p class="mac">螢幕右上角選單列的雪花圖示，可以開堆雪人模式、清除積雪、設定或離開。</p>
+      <p class="win">右下角時鐘旁的 <kbd>^</kbd> 裡有雪花圖示。建議把它拖到工作列上，之後比較好找。</p>
+    </div>
+    <div class="step">
+      <div class="big">⛄</div>
+      <h1>堆雪人模式</h1>
+      <p>按 <kbd data-k="build"></kbd> 進入。上方會出現工具列：</p>
+      <p>⛄ 滾雪球 <kbd data-k="roll"></kbd>　✋ 移動 <kbd data-k="move"></kbd>　🎄 種樹 <kbd data-k="tree"></kbd>　✨ 裝飾 <kbd data-k="decorate"></kbd></p>
+      <p>在雪地上拖動滾雪球，兩顆疊起來就是雪人。按 <kbd data-k="exit"></kbd> 回到桌面。</p>
+    </div>
+    <div class="step">
+      <div class="big">🎅</div>
+      <h1>快捷鍵都能改</h1>
+      <p>按 <kbd data-k="settings"></kbd> 隨時打開設定，改成你習慣的按鍵。</p>
+      <p>對了，偶爾抬頭看看天空，聖誕老人可能會經過。</p>
+    </div>
+    <div class="dots"></div>
+    <div class="bar" style="justify-content: center">
+      <button class="plain" id="skip">略過</button>
+      <button class="plain primary" id="next">下一步</button>
+    </div>
+  </section>
+
+  <section id="settings">
+    <h1>快捷鍵設定</h1>
+    <h2>全域（任何時候都能用）</h2>
+    <div class="card" data-group="global"></div>
+    <p class="hint">全域快捷鍵至少要有一個修飾鍵（Ctrl、Alt、Shift<span class="mac">、⌘</span>），或是 F1–F12。</p>
+    <h2>堆雪人模式裡</h2>
+    <div class="card" data-group="local"></div>
+    <p id="msg"></p>
+    <div class="bar">
+      <button class="plain" id="replay">重看引導</button>
+      <button class="plain" id="reset">恢復預設</button>
+    </div>
+  </section>
+
+  <script src="keys.js"></script>
+  <script>
+    const invoke = window.__TAURI__.core.invoke;
+    const GLOBAL = { build: '開關堆雪人模式', clear: '清除積雪', settings: '開啟設定' };
+    const LOCAL = { roll: '⛄ 滾雪球', move: '✋ 移動', tree: '🎄 種樹', decorate: '✨ 裝飾', exit: '離開堆雪人模式' };
+    const NAMES = { ...GLOBAL, ...LOCAL };
+    let keys = { ...DEFAULT_KEYS };
+    let recording = null; // 正在錄的那顆按鈕
+
+    for (const el of document.querySelectorAll(IS_MAC ? '.win' : '.mac')) el.remove();
+    const msg = (text, ok) => { const m = document.getElementById('msg'); m.textContent = text; m.className = ok ? 'ok' : ''; };
+
+    function render() {
+      for (const [group, list] of [['global', GLOBAL], ['local', LOCAL]]) {
+        const card = document.querySelector(`[data-group=${group}]`);
+        card.innerHTML = '';
+        for (const [id, name] of Object.entries(list)) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.innerHTML = `<span>${name}</span><button class="key" data-id="${id}"></button>`;
+          row.querySelector('button').textContent = prettyKey(keys[id]);
+          row.querySelector('button').onclick = (e) => startRec(e.currentTarget);
+          card.append(row);
+        }
+      }
+      for (const k of document.querySelectorAll('kbd[data-k]')) k.textContent = prettyKey(keys[k.dataset.k]);
+    }
+
+    function startRec(btn) {
+      stopRec();
+      recording = btn;
+      btn.classList.add('rec');
+      btn.textContent = '請按下按鍵…';
+      invoke('set_recording', { on: true }); // 錄的時候先停用全域快捷鍵，不然按下去會直接觸發
+    }
+    function stopRec() {
+      if (!recording) return;
+      recording.classList.remove('rec');
+      recording.textContent = prettyKey(keys[recording.dataset.id]);
+      recording = null;
+      invoke('set_recording', { on: false });
+    }
+
+    async function save(next) {
+      try {
+        keys = (await invoke('save_settings', { keys: next })).keys;
+        msg('已儲存', true);
+      } catch (err) { msg(String(err)); }
+      render();
+    }
+
+    addEventListener('keydown', (e) => {
+      if (!recording) return;
+      e.preventDefault();
+      const combo = comboOf(e);
+      if (!combo) return; // 還在按修飾鍵
+      const id = recording.dataset.id;
+      const hasMod = /^(Ctrl|Alt|Shift|Super)\+/.test(combo) || /^F\d+$/.test(combo);
+      if (id in GLOBAL && !hasMod) { msg('全域快捷鍵要加上修飾鍵，例如 Alt+Shift+某個鍵'); stopRec(); return; }
+      const clash = Object.keys(keys).find((k) => k !== id && keys[k] === combo);
+      if (clash) { msg(`${prettyKey(combo)} 已經用在「${NAMES[clash]}」`); stopRec(); return; }
+      recording = null; // 交給 save 重畫
+      invoke('set_recording', { on: false }).then(() => save({ ...keys, [id]: combo }));
+    });
+    addEventListener('blur', stopRec);
+    document.getElementById('reset').onclick = () => save({ ...DEFAULT_KEYS });
+
+    // ---- 引導 ----
+    const steps = [...document.querySelectorAll('.step')];
+    const dots = document.querySelector('.dots');
+    let step = 0;
+    function showStep(i) {
+      step = i;
+      steps.forEach((s, j) => s.classList.toggle('on', j === i));
+      dots.innerHTML = steps.map((_, j) => `<span class="${j === i ? 'on' : ''}"></span>`).join('');
+      document.getElementById('next').textContent = i === steps.length - 1 ? '開始玩雪' : '下一步';
+    }
+    function endGuide() {
+      document.body.classList.remove('guide');
+      invoke('finish_guide');
+    }
+    document.getElementById('next').onclick = () => (step < steps.length - 1 ? showStep(step + 1) : endGuide());
+    document.getElementById('skip').onclick = endGuide;
+    document.getElementById('replay').onclick = () => { document.body.classList.add('guide'); showStep(0); };
+
+    invoke('get_settings').then((s) => { keys = s.keys; render(); });
+    if (location.hash === '#guide') { document.body.classList.add('guide'); showStep(0); }
+    render();
+  </script>
+</body>
+</html>

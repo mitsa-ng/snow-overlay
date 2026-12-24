@@ -43,6 +43,7 @@ const col = (x) => Math.max(0, Math.min(ground.length - 1, Math.floor(x / COL)))
 const surface = (x) => H - ground[col(x)];
 
 function update(dt, t) {
+  updateSanta(dt);
   const wind = Math.sin(t * 0.07) * 25;
   for (const f of flakes) {
     f.y += f.vy * dt;
@@ -187,14 +188,19 @@ const TIPS = {
   decorate: '點聖誕樹掛彩球，點樹頂放星星',
 };
 const TOOLS = Object.keys(TIPS);
+let keys = { ...DEFAULT_KEYS }; // keys.js；在設定視窗改了會從 Rust 推過來
 function setTool(name) {
   tool = name;
   document.body.dataset.tool = name;
   for (const btn of document.querySelectorAll('#toolbar button')) btn.classList.toggle('on', btn.dataset.tool === name);
-  document.getElementById('tip').textContent = TIPS[name] + '・Esc 離開';
+  document.getElementById('tip').textContent = `${TIPS[name]}・${prettyKey(keys.exit)} 離開`;
+}
+function applyKeys(k) {
+  keys = { ...DEFAULT_KEYS, ...k };
+  for (const btn of document.querySelectorAll('#toolbar button')) btn.querySelector('kbd').textContent = prettyKey(keys[btn.dataset.tool]);
+  setTool(tool);
 }
 for (const btn of document.querySelectorAll('#toolbar button')) btn.addEventListener('click', () => setTool(btn.dataset.tool));
-addEventListener('keydown', (e) => { if (building && TOOLS[e.key - 1]) setTool(TOOLS[e.key - 1]); });
 setTool('roll');
 
 function setBuilding(on) {
@@ -204,16 +210,124 @@ function setBuilding(on) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !building) return;
-  if (T) T.core.invoke('set_build_mode', { on: false }); else setBuilding(false);
+  if (!building) return;
+  const c = comboOf(e);
+  if (c === keys.exit) {
+    if (T) T.core.invoke('set_build_mode', { on: false }); else setBuilding(false);
+    return;
+  }
+  const t = TOOLS.find((n) => keys[n] === c);
+  if (t) setTool(t);
 });
 
 if (T) {
+  T.core.invoke('get_settings').then((s) => applyKeys(s.keys));
+  T.event.listen('settings', (e) => applyKeys(e.payload.keys));
   T.event.listen('build-mode', (e) => setBuilding(e.payload));
   T.event.listen('clear', () => { ground.fill(0); balls = []; trees = []; });
 } else {
   // 在一般瀏覽器裡開 index.html 測試：按 B 切換堆雪人模式
   addEventListener('keydown', (e) => { if (e.key === 'b') setBuilding(!building); });
+}
+
+// ---- 聖誕老人：偶爾乘著麋鹿雪橇飛過天空，留下一道光 ----
+const SANTA_EVERY = 180; // 平均幾秒出現一次
+let santa = null;        // {dir: 1 往右／-1 往左, x, y, y0, t, speed}
+let sparks = [];         // 光軌粒子 {x, y, vx, vy, life, max, hue}
+
+function spawnSanta() {
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  santa = { dir, x: dir > 0 ? -300 : W + 300, y0: H * (0.1 + Math.random() * 0.25), t: 0,
+            speed: W / 7 + 80, s: Math.min(1.3, Math.max(0.7, H / 900)) };
+  santa.y = santa.y0;
+}
+
+function updateSanta(dt) {
+  if (!santa && Math.random() < dt / SANTA_EVERY) spawnSanta();
+  if (santa) {
+    const s = santa;
+    s.t += dt;
+    s.x += s.dir * s.speed * dt;
+    s.y = s.y0 + Math.sin(s.t * 1.4) * 28 - s.t * 6; // 上下起伏、慢慢爬升
+    for (let n = Math.ceil(dt * 140); n--;) { // 從雪橇尾巴灑出光點
+      const max = 0.8 + Math.random() * 1.4;
+      sparks.push({ x: s.x - s.dir * 50 * s.s, y: s.y + (8 + Math.random() * 14) * s.s,
+                    vx: -s.dir * (20 + Math.random() * 40), vy: (Math.random() - 0.5) * 30,
+                    life: max, max, hue: 40 + Math.random() * 25 });
+    }
+    if (s.dir > 0 ? s.x > W + 300 : s.x < -300) santa = null;
+  }
+  for (const p of sparks) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 25 * dt; p.life -= dt; }
+  sparks = sparks.filter((p) => p.life > 0);
+}
+
+function drawSparks() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of sparks) {
+    const a = p.life / p.max;
+    dot(p.x, p.y, 1 + 4 * a, `hsla(${p.hue}, 100%, 65%, ${a * 0.35})`);
+    dot(p.x, p.y, 0.6 + 1.4 * a, `hsla(${p.hue}, 100%, 90%, ${a})`);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawReindeer(x, y, t, red) {
+  const leg = Math.sin(t * 14) * 7;
+  ctx.strokeStyle = '#5a3a22'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); // 四條腿：前後交錯奔跑
+  ctx.moveTo(x + 10, y + 5); ctx.lineTo(x + 14 + leg, y + 20);
+  ctx.moveTo(x + 6, y + 5); ctx.lineTo(x + 8 - leg, y + 20);
+  ctx.moveTo(x - 12, y + 5); ctx.lineTo(x - 16 - leg, y + 19);
+  ctx.moveTo(x - 8, y + 5); ctx.lineTo(x - 8 + leg, y + 19);
+  ctx.stroke();
+  ctx.fillStyle = '#8b5a33';
+  ctx.beginPath(); ctx.ellipse(x, y, 20, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 14, y - 4); ctx.lineTo(x + 22, y - 14); ctx.lineTo(x + 26, y - 10); ctx.lineTo(x + 18, y + 2); ctx.fill(); // 脖子
+  ctx.beginPath(); ctx.ellipse(x + 27, y - 14, 8, 5.5, 0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#d9b27c'; ctx.lineWidth = 2; // 鹿角
+  ctx.beginPath();
+  ctx.moveTo(x + 23, y - 18); ctx.lineTo(x + 18, y - 30); ctx.lineTo(x + 12, y - 33);
+  ctx.moveTo(x + 19, y - 27); ctx.lineTo(x + 24, y - 34);
+  ctx.stroke();
+  dot(x + 27, y - 16, 1.3, '#111');
+  if (red) { // 紅鼻子會發光
+    ctx.globalCompositeOperation = 'lighter';
+    dot(x + 35, y - 13, 9, 'rgba(255, 60, 60, .35)');
+    ctx.globalCompositeOperation = 'source-over';
+    dot(x + 35, y - 13, 3.5, '#ff3b3b');
+  } else dot(x + 35, y - 13, 2.5, '#3a2414');
+}
+
+function drawSanta(time) {
+  const { x, y, dir, s, t } = santa;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir * s, s); // 畫的時候一律朝右，往左飛就鏡像
+  const deer = [70, 130, 190].map((dx, i) => [dx, Math.sin(t * 6 + i) * 4 - 6]);
+  ctx.strokeStyle = 'rgba(240, 200, 120, .8)'; ctx.lineWidth = 1.2; // 韁繩
+  ctx.beginPath();
+  for (const [dx, dy] of deer) { ctx.moveTo(-6, -14); ctx.lineTo(dx + 14, dy - 2); }
+  ctx.stroke();
+  deer.forEach(([dx, dy], i) => drawReindeer(dx, dy, time + i * 0.4, i === 2));
+  dot(-36, -14, 15, '#7a5230'); // 禮物袋
+  ctx.fillStyle = '#c0392b'; ctx.fillRect(-42, -32, 5, 8);
+  dot(-12, -18, 14, '#d62828'); // 聖誕老人
+  dot(-6, -36, 8, '#f6c9a8');
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(-14, -34); ctx.quadraticCurveTo(-6, -14, 4, -32); ctx.fill(); // 鬍子
+  ctx.fillStyle = '#d62828';
+  ctx.beginPath(); ctx.moveTo(-15, -40); ctx.lineTo(-20, -56); ctx.lineTo(3, -40); ctx.fill(); // 帽子
+  ctx.fillStyle = '#fff'; ctx.fillRect(-16, -42, 20, 4);
+  dot(-20, -56, 3.5, '#fff');
+  ctx.fillStyle = '#b3001b'; // 雪橇
+  ctx.beginPath();
+  ctx.moveTo(-55, -10); ctx.lineTo(18, -10); ctx.quadraticCurveTo(30, -10, 28, 4);
+  ctx.lineTo(24, 14); ctx.lineTo(-48, 14); ctx.quadraticCurveTo(-58, 4, -55, -10);
+  ctx.fill();
+  ctx.strokeStyle = '#f4c430'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-58, 22); ctx.lineTo(28, 22); ctx.quadraticCurveTo(44, 22, 40, 10); ctx.stroke(); // 滑板
+  ctx.beginPath(); ctx.moveTo(-40, 14); ctx.lineTo(-40, 22); ctx.moveTo(14, 14); ctx.lineTo(14, 22); ctx.stroke();
+  ctx.restore();
 }
 
 // ---- 繪圖 ----
@@ -302,6 +416,8 @@ function draw(time = 0) {
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = 'rgba(255, 255, 255, .9)';
   for (const f of flakes) { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); }
+  drawSparks();
+  if (santa) drawSanta(time);
   drawGround();
   for (const t of trees) drawTree(t, time);
   for (const b of balls) drawBall(b);

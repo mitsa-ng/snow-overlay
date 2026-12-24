@@ -10,11 +10,12 @@ const sb = {
   document: { getElementById: (id) => (id === 'c' ? canvas : {}), querySelectorAll: () => [], body: { classList: { toggle() {} }, dataset: {} } },
   innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
   performance: { now: () => 0 }, requestAnimationFrame: (f) => (rafCb = f),
-  addEventListener: (n, f) => (handlers['win_' + n] = f), Math, Float32Array, Object,
+  addEventListener: (n, f) => { const prev = handlers['win_' + n]; handlers['win_' + n] = (e) => { prev?.(e); f(e); }; }, navigator: { userAgent: 'Mac' }, Math, Float32Array, Object,
 };
 sb.window = sb;
 vm.createContext(sb);
-vm.runInContext(readFileSync('src/snow.js', 'utf8') + ';globalThis.S={get ground(){return ground},get balls(){return balls},get trees(){return trees},setTool}', sb);
+vm.runInContext(readFileSync('src/keys.js', 'utf8') + readFileSync('src/snow.js', 'utf8') +
+  ';globalThis.S={get ground(){return ground},get balls(){return balls},get trees(){return trees},get tool(){return tool},get santa(){return santa},get sparks(){return sparks},setTool,applyKeys,spawnSanta}', sb);
 
 let t = 0;
 for (let i = 0; i < 60 * 60; i++) rafCb((t += 16.7)); // 模擬 1 分鐘
@@ -66,3 +67,23 @@ handlers.pointerdown({ clientX: 500, clientY: tree.y - tree.h, pointerId: 1 }); 
 handlers.pointerdown({ clientX: 700, clientY: 100, pointerId: 1 }); handlers.pointerup(); // 點空白不會掛
 assert.equal(tree.orns.length, 1); assert(tree.star);
 console.log('種樹、裝飾 ✔');
+
+// 自訂快捷鍵：工具鍵改成 Q，數字鍵就不再切換
+sb.S.applyKeys({ move: 'Q' });
+handlers.win_keydown({ key: 'q', code: 'KeyQ' });
+assert.equal(sb.S.tool, 'move');
+handlers.win_keydown({ key: '2', code: 'Digit2' });
+assert.equal(sb.S.tool, 'move');
+handlers.win_keydown({ key: '1', code: 'Digit1' });
+assert.equal(sb.S.tool, 'roll');
+console.log('自訂快捷鍵 ✔');
+
+// 聖誕老人：從一邊飛到另一邊、留下光軌，飛出去就消失
+sb.S.spawnSanta();
+const startX = sb.S.santa.x;
+tick(30);
+assert(sb.S.sparks.length > 30, 'light trail');
+let frames = 0;
+while (sb.S.santa && frames++ < 60 * 30) tick(1);
+assert(!sb.S.santa && Math.abs(startX) > 0, 'santa crossed the screen');
+console.log('聖誕老人飛過 ✔（', frames, '幀 ）');
