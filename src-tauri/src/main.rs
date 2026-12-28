@@ -12,19 +12,42 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 
-/// 全域快捷鍵：id 和名稱。其他快捷鍵（工具 1–4、離開）只在堆雪人模式的視窗裡用，由前端處理
+/// 全域快捷鍵：id 和名稱。其他快捷鍵（工具 1–5、離開）只在堆雪人模式的視窗裡用，由前端處理
 const GLOBAL: [(&str, &str); 3] = [("build", "開關堆雪人模式"), ("clear", "清除積雪"), ("settings", "開啟設定")];
 /// 要和 src/keys.js 的 DEFAULT_KEYS 一致
-const DEFAULT_KEYS: [(&str, &str); 8] = [
+const DEFAULT_KEYS: [(&str, &str); 9] = [
     ("build", "Alt+Shift+B"), ("clear", "Alt+Shift+C"), ("settings", "Alt+Shift+O"),
-    ("roll", "1"), ("move", "2"), ("tree", "3"), ("decorate", "4"), ("exit", "Escape"),
+    ("roll", "1"), ("move", "2"), ("tree", "3"), ("decorate", "4"), ("firework", "5"), ("exit", "Escape"),
 ];
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+fn default_timezone() -> String {
+    "auto".into()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 struct Settings {
     keys: BTreeMap<String, String>,
     onboarded: bool,
+    #[serde(default = "default_timezone")]
+    timezone: String,
+    #[serde(default = "default_true")]
+    new_year_enabled: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            keys: BTreeMap::new(),
+            onboarded: false,
+            timezone: default_timezone(),
+            new_year_enabled: true,
+        }
+    }
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -38,6 +61,9 @@ fn load_settings(app: &AppHandle) -> Settings {
         .unwrap_or_default();
     for (id, k) in DEFAULT_KEYS {
         s.keys.entry(id.into()).or_insert_with(|| k.into());
+    }
+    if s.timezone.trim().is_empty() {
+        s.timezone = default_timezone();
     }
     s
 }
@@ -71,6 +97,10 @@ fn run_action(app: &AppHandle, id: &str) {
             let _ = app.emit("clear", ());
         }
         "settings" => open_settings(app, false),
+        #[cfg(debug_assertions)]
+        "preview_ny" => {
+            let _ = app.emit("preview-new-year", ());
+        }
         _ => {}
     }
 }
@@ -84,8 +114,8 @@ fn open_settings(app: &AppHandle, guide: bool) {
     let url = if guide { "settings.html#guide" } else { "settings.html" };
     let Ok(win) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(url.into()))
         .title("Snow Overlay 設定")
-        .inner_size(480.0, 700.0)
-        .resizable(false)
+        .inner_size(480.0, 760.0)
+        .resizable(true)
         .center()
         .focused(true)
         .build()
@@ -155,7 +185,12 @@ fn get_settings(state: tauri::State<Mutex<Settings>>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, keys: BTreeMap<String, String>) -> Result<Settings, String> {
+fn save_settings(
+    app: AppHandle,
+    keys: BTreeMap<String, String>,
+    timezone: Option<String>,
+    new_year_enabled: Option<bool>,
+) -> Result<Settings, String> {
     let state = app.state::<Mutex<Settings>>();
     let old = state.lock().unwrap().keys.clone();
     if let Err(e) = register_globals(&app, &keys) {
@@ -165,11 +200,33 @@ fn save_settings(app: AppHandle, keys: BTreeMap<String, String>) -> Result<Setti
     let s = {
         let mut s = state.lock().unwrap();
         s.keys = keys;
+        if let Some(tz) = timezone {
+            let trimmed = tz.trim();
+            s.timezone = if trimmed.is_empty() { default_timezone() } else { trimmed.to_string() };
+        }
+        if let Some(enabled) = new_year_enabled {
+            s.new_year_enabled = enabled;
+        }
         s.clone()
     };
     write_settings(&app, &s)?;
     let _ = app.emit("settings", &s);
     Ok(s)
+}
+
+#[tauri::command]
+fn is_dev() -> bool {
+    cfg!(debug_assertions)
+}
+
+#[tauri::command]
+fn preview_new_year(app: AppHandle) {
+    #[cfg(debug_assertions)]
+    {
+        let _ = app.emit("preview-new-year", ());
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = app;
 }
 
 /// 設定視窗在錄新按鍵時先停用全域快捷鍵，錄完再打開
@@ -231,7 +288,9 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_build_mode, get_settings, save_settings, set_recording, finish_guide])
+        .invoke_handler(tauri::generate_handler![
+            set_build_mode, get_settings, save_settings, set_recording, finish_guide, is_dev, preview_new_year
+        ])
         .setup(|app| {
             let settings = load_settings(app.handle());
             let onboarded = settings.onboarded;
@@ -264,9 +323,14 @@ fn main() {
 
             let build = CheckMenuItem::with_id(app, "build", "堆雪人模式", true, false, None::<&str>)?;
             let clear = MenuItem::with_id(app, "clear", "清除積雪", true, None::<&str>)?;
+            #[cfg(debug_assertions)]
+            let preview_ny = MenuItem::with_id(app, "preview_ny", "預覽跨年倒數", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "設定…", true, None::<&str>)?;
             let update = MenuItem::with_id(app, "update", "檢查更新…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "離開", true, None::<&str>)?;
+            #[cfg(debug_assertions)]
+            let menu = Menu::with_items(app, &[&build, &clear, &preview_ny, &settings, &update, &quit])?;
+            #[cfg(not(debug_assertions))]
             let menu = Menu::with_items(app, &[&build, &clear, &settings, &update, &quit])?;
             app.manage(build);
 
@@ -281,6 +345,8 @@ fn main() {
                         apply_build_mode(app, on);
                     }
                     "clear" | "settings" => run_action(app, event.id().as_ref()),
+                    #[cfg(debug_assertions)]
+                    "preview_ny" => run_action(app, "preview_ny"),
                     "update" => check_update(app.clone(), true),
                     "quit" => app.exit(0),
                     _ => {}
@@ -307,5 +373,14 @@ mod tests {
             assert!(k.parse::<Shortcut>().is_ok(), "{k}");
         }
         assert_eq!("Alt+Shift+B".parse::<Shortcut>().unwrap(), "shift+alt+KeyB".parse::<Shortcut>().unwrap());
+    }
+
+    #[test]
+    fn settings_defaults_preserve_backward_compat() {
+        let old_json = r#"{"keys":{"build":"Alt+Shift+B"},"onboarded":true}"#;
+        let s: Settings = serde_json::from_str(old_json).unwrap();
+        assert!(s.onboarded);
+        assert_eq!(s.timezone, "auto");
+        assert!(s.new_year_enabled);
     }
 }

@@ -10,10 +10,13 @@
     h1 { font-size: 18px; margin: 0 0 14px; }
     h2 { font-size: 13px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
-    .row { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; }
     .row + .row { border-top: 1px solid var(--line); }
     .key { min-width: 110px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: inherit; font: inherit; cursor: pointer; }
     .key.rec { border-color: var(--accent); color: var(--accent); }
+    select.sel { max-width: 230px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: inherit; font: inherit; }
+    input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+    .clock { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
     #msg { min-height: 21px; margin: 10px 2px 0; color: #d9480f; }
     #msg.ok { color: #2b8a3e; }
     .bar { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
@@ -49,16 +52,16 @@
     </div>
     <div class="step">
       <div class="big">⛄</div>
-      <h1>堆雪人模式</h1>
+      <h1>堆雪人與煙火模式</h1>
       <p>按 <kbd data-k="build"></kbd> 進入。上方會出現工具列：</p>
-      <p>⛄ 滾雪球 <kbd data-k="roll"></kbd>　✋ 移動 <kbd data-k="move"></kbd>　🎄 種樹 <kbd data-k="tree"></kbd>　✨ 裝飾 <kbd data-k="decorate"></kbd></p>
-      <p>在雪地上拖動滾雪球，兩顆疊起來就是雪人。按 <kbd data-k="exit"></kbd> 回到桌面。</p>
+      <p>⛄ 滾雪球 <kbd data-k="roll"></kbd>　✋ 移動 <kbd data-k="move"></kbd>　🎄 種樹 <kbd data-k="tree"></kbd>　✨ 裝飾 <kbd data-k="decorate"></kbd>　🎆 煙火 <kbd data-k="firework"></kbd></p>
+      <p>在雪地上拖動滾雪球，兩顆疊起來就是雪人；切換煙火點天空就能放煙火。按 <kbd data-k="exit"></kbd> 回到桌面。</p>
     </div>
     <div class="step">
-      <div class="big">🎅</div>
-      <h1>快捷鍵都能改</h1>
-      <p>按 <kbd data-k="settings"></kbd> 隨時打開設定，改成你習慣的按鍵。</p>
-      <p>對了，偶爾抬頭看看天空，聖誕老人可能會經過。</p>
+      <div class="big">🎆</div>
+      <h1>依時區跨年與快捷鍵</h1>
+      <p>12/31 會依照你的時區自動倒數，午夜準時施放跨年煙火秀！</p>
+      <p>按 <kbd data-k="settings"></kbd> 可自訂快捷鍵或切換跨年時區。</p>
     </div>
     <div class="dots"></div>
     <div class="bar" style="justify-content: center">
@@ -68,12 +71,35 @@
   </section>
 
   <section id="settings">
-    <h1>快捷鍵設定</h1>
-    <h2>全域（任何時候都能用）</h2>
+    <h1>Snow Overlay 設定</h1>
+
+    <h2>跨年與時區</h2>
+    <div class="card">
+      <div class="row">
+        <span>啟用跨年倒數與午夜煙火</span>
+        <input type="checkbox" id="ny-enabled" checked>
+      </div>
+      <div class="row">
+        <div>
+          <div>跨年時區</div>
+          <div class="clock" id="tz-clock"></div>
+        </div>
+        <select class="sel" id="tz-select"></select>
+      </div>
+      <div class="row" id="preview-ny-row" style="display: none">
+        <span>立刻體驗 10 秒倒數與煙火秀（僅開發模式）</span>
+        <button class="plain" id="preview-ny">🎆 預覽跨年</button>
+      </div>
+    </div>
+    <p class="hint">預設會自動偵測系統時區；切換其他時區可跟著當地時間跨年。</p>
+
+    <h2>全域快捷鍵（任何時候都能用）</h2>
     <div class="card" data-group="global"></div>
     <p class="hint">全域快捷鍵至少要有一個修飾鍵（Ctrl、Alt、Shift<span class="mac">、⌘</span>），或是 F1–F12。</p>
+
     <h2>堆雪人模式裡</h2>
     <div class="card" data-group="local"></div>
+
     <p id="msg"></p>
     <div class="bar">
       <button class="plain" id="replay">重看引導</button>
@@ -85,13 +111,59 @@
   <script>
     const invoke = window.__TAURI__.core.invoke;
     const GLOBAL = { build: '開關堆雪人模式', clear: '清除積雪', settings: '開啟設定' };
-    const LOCAL = { roll: '⛄ 滾雪球', move: '✋ 移動', tree: '🎄 種樹', decorate: '✨ 裝飾', exit: '離開堆雪人模式' };
+    const LOCAL = { roll: '⛄ 滾雪球', move: '✋ 移動', tree: '🎄 種樹', decorate: '✨ 裝飾', firework: '🎆 放煙火', exit: '離開堆雪人模式' };
     const NAMES = { ...GLOBAL, ...LOCAL };
+    const SYSTEM_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const TIMEZONES = [
+      ['auto', `自動（${SYSTEM_TZ}）`],
+      ['Pacific/Auckland', '奧克蘭 (UTC+13)'],
+      ['Australia/Sydney', '雪梨 (UTC+11)'],
+      ['Asia/Tokyo', '東京 (UTC+9)'],
+      ['Asia/Seoul', '首爾 (UTC+9)'],
+      ['Asia/Taipei', '台北 (UTC+8)'],
+      ['Asia/Hong_Kong', '香港 (UTC+8)'],
+      ['Asia/Singapore', '新加坡 (UTC+8)'],
+      ['Asia/Bangkok', '曼谷 (UTC+7)'],
+      ['Asia/Dubai', '杜拜 (UTC+4)'],
+      ['Europe/Paris', '巴黎 (UTC+1)'],
+      ['Europe/London', '倫敦 (UTC+0)'],
+      ['UTC', 'UTC 世界協調時間'],
+      ['America/New_York', '紐約 (UTC-5)'],
+      ['America/Chicago', '芝加哥 (UTC-6)'],
+      ['America/Los_Angeles', '洛杉磯 (UTC-8)'],
+      ['Pacific/Honolulu', '檀香山 (UTC-10)'],
+    ];
+
     let keys = { ...DEFAULT_KEYS };
+    let timezone = 'auto';
+    let newYearEnabled = true;
     let recording = null; // 正在錄的那顆按鈕
 
     for (const el of document.querySelectorAll(IS_MAC ? '.win' : '.mac')) el.remove();
     const msg = (text, ok) => { const m = document.getElementById('msg'); m.textContent = text; m.className = ok ? 'ok' : ''; };
+
+    const tzSelect = document.getElementById('tz-select');
+    const nyCheck = document.getElementById('ny-enabled');
+    const tzClock = document.getElementById('tz-clock');
+    for (const [val, label] of TIMEZONES) {
+      const opt = document.createElement('option');
+      opt.value = val; opt.textContent = label;
+      tzSelect.append(opt);
+    }
+
+    function updateClock() {
+      const tz = timezone === 'auto' ? SYSTEM_TZ : timezone;
+      try {
+        const str = new Intl.DateTimeFormat('zh-Hant-TW', {
+          timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+        }).format(new Date());
+        tzClock.textContent = `當地時間：${str}`;
+      } catch {
+        tzClock.textContent = '';
+      }
+    }
+    setInterval(updateClock, 1000);
 
     function render() {
       for (const [group, list] of [['global', GLOBAL], ['local', LOCAL]]) {
@@ -107,6 +179,14 @@
         }
       }
       for (const k of document.querySelectorAll('kbd[data-k]')) k.textContent = prettyKey(keys[k.dataset.k]);
+      if (![...tzSelect.options].some((o) => o.value === timezone)) {
+        const opt = document.createElement('option');
+        opt.value = timezone; opt.textContent = timezone;
+        tzSelect.append(opt);
+      }
+      tzSelect.value = timezone;
+      nyCheck.checked = newYearEnabled;
+      updateClock();
     }
 
     function startRec(btn) {
@@ -124,13 +204,26 @@
       invoke('set_recording', { on: false });
     }
 
-    async function save(next) {
+    async function save(nextKeys = keys, nextTz = timezone, nextNy = newYearEnabled) {
       try {
-        keys = (await invoke('save_settings', { keys: next })).keys;
+        const res = await invoke('save_settings', { keys: nextKeys, timezone: nextTz, newYearEnabled: nextNy });
+        keys = res.keys;
+        timezone = res.timezone || 'auto';
+        newYearEnabled = res.new_year_enabled !== false;
         msg('已儲存', true);
       } catch (err) { msg(String(err)); }
       render();
     }
+
+    tzSelect.onchange = () => save(keys, tzSelect.value, newYearEnabled);
+    nyCheck.onchange = () => save(keys, timezone, nyCheck.checked);
+    invoke('is_dev').then((dev) => {
+      if (dev) document.getElementById('preview-ny-row').style.display = '';
+    });
+    document.getElementById('preview-ny').onclick = () => {
+      invoke('preview_new_year');
+      msg('已開始在桌面預覽跨年倒數！', true);
+    };
 
     addEventListener('keydown', (e) => {
       if (!recording) return;
@@ -146,7 +239,7 @@
       invoke('set_recording', { on: false }).then(() => save({ ...keys, [id]: combo }));
     });
     addEventListener('blur', stopRec);
-    document.getElementById('reset').onclick = () => save({ ...DEFAULT_KEYS });
+    document.getElementById('reset').onclick = () => save({ ...DEFAULT_KEYS }, 'auto', true);
 
     // ---- 引導 ----
     const steps = [...document.querySelectorAll('.step')];
@@ -166,7 +259,12 @@
     document.getElementById('skip').onclick = endGuide;
     document.getElementById('replay').onclick = () => { document.body.classList.add('guide'); showStep(0); };
 
-    invoke('get_settings').then((s) => { keys = s.keys; render(); });
+    invoke('get_settings').then((s) => {
+      keys = s.keys;
+      timezone = s.timezone || 'auto';
+      newYearEnabled = s.new_year_enabled !== false;
+      render();
+    });
     if (location.hash === '#guide') { document.body.classList.add('guide'); showStep(0); }
     render();
   </script>

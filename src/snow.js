@@ -1,4 +1,4 @@
-// 下雪、積雪、堆雪人、聖誕樹。全部畫在一張透明 canvas 上。
+// 下雪、積雪、堆雪人、聖誕樹、跨年倒數與煙火。全部畫在一張透明 canvas 上。
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 const T = window.__TAURI__;
@@ -14,16 +14,32 @@ let balls = [];           // {x, y, r, vy, falling, on: 底下那顆球或 null}
 let held = null;          // 正在滾的雪球
 let trees = [];           // {x, y: 樹根, h, grow: 0~1 種下去的生長動畫, orns: [{fx, fy, color}], star}
 let drag = null;          // 移動中的東西 {items, x, y}
-let tool = 'roll';        // roll 滾雪球／move 移動／tree 種樹／decorate 裝飾
+let tool = 'roll';        // roll 滾雪球／move 移動／tree 種樹／decorate 裝飾／firework 放煙火
 let building = false;
 const ORN_COLORS = ['#e63946', '#f4c430', '#3a86ff', '#ff70a6', '#9b5de5', '#ffffff'];
 let ornCount = 0;
 let last = performance.now();
 
+// ---- 跨年與時區狀態 ----
+let nyTimezone = 'auto';  // 'auto'（系統時區）或 IANA 時區字串（例如 'Asia/Taipei'）
+let nyEnabled = true;
+let nyPreview = null;     // {t: -10..30, targetYear, timeZone}
+let nyState = { phase: 'normal', targetYear: new Date().getFullYear() + 1, timeZone: 'UTC' };
+let lastNyPhase = 'normal';
+let lastCountdownNum = null;
+let lastHudText = '';
+
+const FW_HUES = [42, 48, 355, 330, 195, 270, 150, 22];
+const FW_STYLES = ['chrysanthemum', 'willow', 'ring', 'double', 'twinkle'];
+const MAX_FW_PARTICLES = 900;
+let rockets = [];         // {x, y, vx, vy, tx, ty, hue, style}
+let fwParticles = [];     // {x, y, px, py, vx, vy, life, max, hue, sat, light, drag, grav, twinkle, size}
+
 const newFlake = (anywhere) => {
   const r = 1 + Math.random() ** 2 * 3;
   return { x: Math.random() * W, y: anywhere ? Math.random() * H : -6, r,
-           vy: 25 + r * 18 + Math.random() * 15, phase: Math.random() * 6.28 };
+           vy: 25 + r * 18 + Math.random() * 15, phase: Math.random() * 6.28,
+           gold: Math.random() < 0.22 };
 };
 
 function resize() {
@@ -42,8 +58,259 @@ function resize() {
 const col = (x) => Math.max(0, Math.min(ground.length - 1, Math.floor(x / COL)));
 const surface = (x) => H - ground[col(x)];
 
+// ---- 時區與跨年計算 ----
+function resolveTimeZone(tz) {
+  if (tz && tz !== 'auto') {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return tz;
+    } catch {}
+  }
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+function getZonedParts(date, tz) {
+  const resolved = resolveTimeZone(tz);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: resolved,
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const m = {};
+  for (const p of parts) if (p.type !== 'literal') m[p.type] = Number(p.value);
+  return {
+    timeZone: resolved,
+    year: m.year,
+    month: m.month,
+    day: m.day,
+    hour: m.hour % 24,
+    minute: m.minute,
+    second: m.second,
+    ms: date.getMilliseconds(),
+  };
+}
+
+function getNewYearState(now = new Date(), tz = nyTimezone) {
+  const p = getZonedParts(now, tz);
+  if (p.month === 12 && p.day === 31) {
+    const secIntoDay = p.hour * 3600 + p.minute * 60 + p.second + p.ms / 1000;
+    const remaining = Math.max(0, 86400 - secIntoDay);
+    const targetYear = p.year + 1;
+    if (remaining <= 10) {
+      const count = Math.max(1, Math.ceil(remaining));
+      return {
+        phase: 'countdown', targetYear, timeZone: p.timeZone,
+        remaining, count, frac: remaining - Math.floor(remaining),
+      };
+    }
+    return { phase: 'eve', targetYear, timeZone: p.timeZone, remaining };
+  }
+  if (p.month === 1 && p.day === 1) {
+    const elapsed = p.hour * 3600 + p.minute * 60 + p.second + p.ms / 1000;
+    if (elapsed < 180) {
+      return { phase: 'celebration', targetYear: p.year, timeZone: p.timeZone, elapsed };
+    }
+    return { phase: 'newyear_day', targetYear: p.year, timeZone: p.timeZone, elapsed };
+  }
+  const targetYear = (p.month === 1 && p.day <= 7) ? p.year : p.year + 1;
+  return { phase: 'normal', targetYear, timeZone: p.timeZone };
+}
+
+function fmtHMS(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return [h, m, r].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+function startNewYearPreview(now = new Date()) {
+  const st = getNewYearState(now, nyTimezone);
+  nyPreview = { t: -10, targetYear: st.targetYear, timeZone: st.timeZone };
+  lastCountdownNum = null;
+}
+
+function updateHud(st) {
+  const hud = document.getElementById('ny-hud');
+  if (!hud || !hud.classList) return;
+  const show = st.phase === 'eve';
+  hud.classList.toggle('on', show);
+  if (!show) { lastHudText = ''; return; }
+  const text = `🎆 距離 ${st.targetYear} 跨年還有 ${fmtHMS(st.remaining)}|${st.timeZone}`;
+  if (text === lastHudText) return;
+  lastHudText = text;
+  hud.innerHTML = `<span>🎆 距離 ${st.targetYear} 跨年還有 ${fmtHMS(st.remaining)}</span><span class="tz">${st.timeZone}</span>`;
+}
+
+// ---- 煙火 ----
+function launchFirework(tx, ty, style) {
+  const targetX = Math.max(W * 0.08, Math.min(W * 0.92, tx ?? W * (0.14 + Math.random() * 0.72)));
+  const maxY = Math.max(H * 0.12, Math.min(H * 0.62, surface(targetX) - 90));
+  const targetY = Math.max(H * 0.08, Math.min(maxY, ty ?? H * (0.14 + Math.random() * 0.34)));
+  const startX = targetX + (Math.random() - 0.5) * Math.min(120, W * 0.12);
+  const startY = H + 8;
+  const flight = 0.55 + Math.random() * 0.3;
+  const g = 320;
+  const vx = (targetX - startX) / flight;
+  const vy = (targetY - startY - 0.5 * g * flight * flight) / flight;
+  const hue = FW_HUES[Math.floor(Math.random() * FW_HUES.length)] + (Math.random() - 0.5) * 14;
+  rockets.push({
+    x: startX, y: startY, vx, vy, tx: targetX, ty: targetY,
+    hue: (hue + 360) % 360,
+    style: style || FW_STYLES[Math.floor(Math.random() * FW_STYLES.length)],
+    t: 0, flight,
+  });
+}
+
+function explodeFirework(x, y, style, hue) {
+  if (fwParticles.length > MAX_FW_PARTICLES) return;
+  const pushP = (angle, speed, opts = {}) => {
+    const max = opts.max ?? (0.9 + Math.random() * 0.7);
+    fwParticles.push({
+      x, y, px: x, py: y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: max, max,
+      hue: (opts.hue ?? hue + (Math.random() - 0.5) * 18 + 360) % 360,
+      sat: opts.sat ?? 95,
+      light: opts.light ?? 64,
+      drag: opts.drag ?? 0.96,
+      grav: opts.grav ?? 150,
+      twinkle: !!opts.twinkle,
+      size: opts.size ?? (1.6 + Math.random() * 1.4),
+    });
+  };
+
+  if (style === 'ring') {
+    const n = 36, spd = 150 + Math.random() * 60;
+    for (let i = 0; i < n; i++) pushP((i / n) * Math.PI * 2, spd, { drag: 0.965, grav: 110 });
+    for (let i = 0; i < 14; i++) pushP(Math.random() * Math.PI * 2, 40 + Math.random() * 50, { hue: 46, light: 82, max: 0.7 });
+  } else if (style === 'willow') {
+    const n = 54;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+      pushP(a, 70 + Math.random() * 140, { hue: 42 + Math.random() * 14, sat: 90, light: 72, drag: 0.945, grav: 210, max: 1.5 + Math.random() * 0.8, size: 1.8 });
+    }
+  } else if (style === 'double') {
+    const hue2 = (hue + 150) % 360;
+    for (let i = 0; i < 42; i++) pushP((i / 42) * Math.PI * 2, 175 + Math.random() * 35, { drag: 0.96 });
+    for (let i = 0; i < 24; i++) pushP((i / 24) * Math.PI * 2, 95 + Math.random() * 25, { hue: hue2, light: 74, max: 1.0 });
+  } else if (style === 'twinkle') {
+    const n = 56;
+    for (let i = 0; i < n; i++) {
+      pushP(Math.random() * Math.PI * 2, 50 + Math.random() * 180, { twinkle: true, light: 74, max: 1.1 + Math.random() * 0.7 });
+    }
+  } else {
+    // chrysanthemum
+    const n = 64;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.1;
+      pushP(a, 80 + Math.random() * 160, { drag: 0.958, grav: 145 });
+    }
+  }
+}
+
+function updateFireworks(dt) {
+  const g = 320;
+  const nextRockets = [];
+  for (const r of rockets) {
+    r.t += dt;
+    r.vy += g * dt;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    // 上升尾跡火花
+    if (fwParticles.length < MAX_FW_PARTICLES) {
+      fwParticles.push({
+        x: r.x, y: r.y, px: r.x, py: r.y,
+        vx: (Math.random() - 0.5) * 24, vy: 30 + Math.random() * 30,
+        life: 0.28, max: 0.28, hue: 45, sat: 100, light: 80, drag: 0.94, grav: 80, twinkle: false, size: 1.4,
+      });
+    }
+    if (r.t >= r.flight || r.y <= r.ty) explodeFirework(r.x, r.y, r.style, r.hue);
+    else nextRockets.push(r);
+  }
+  rockets = nextRockets;
+
+  const dragPow = dt * 60;
+  for (const p of fwParticles) {
+    p.px = p.x; p.py = p.y;
+    const d = Math.pow(p.drag, dragPow);
+    p.vx *= d; p.vy = p.vy * d + p.grav * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.life -= dt;
+  }
+  fwParticles = fwParticles.filter((p) => p.life > 0);
+}
+
+function updateNewYear(dt, now = new Date()) {
+  if (nyPreview) {
+    nyPreview.t += dt;
+    if (nyPreview.t < 0) {
+      const rem = -nyPreview.t;
+      nyState = {
+        phase: 'countdown', targetYear: nyPreview.targetYear, timeZone: nyPreview.timeZone,
+        remaining: rem, count: Math.max(1, Math.ceil(rem)), frac: rem - Math.floor(rem),
+      };
+    } else if (nyPreview.t < 30) {
+      nyState = {
+        phase: 'celebration', targetYear: nyPreview.targetYear, timeZone: nyPreview.timeZone,
+        elapsed: nyPreview.t,
+      };
+    } else {
+      nyPreview = null;
+      nyState = nyEnabled ? getNewYearState(now, nyTimezone) : { phase: 'normal', targetYear: nyState.targetYear, timeZone: resolveTimeZone(nyTimezone) };
+    }
+  } else if (nyEnabled) {
+    nyState = getNewYearState(now, nyTimezone);
+  } else {
+    nyState = { phase: 'normal', targetYear: now.getFullYear() + 1, timeZone: resolveTimeZone(nyTimezone) };
+  }
+
+  // 倒數每秒跳動時灑出金色星火
+  if (nyState.phase === 'countdown') {
+    if (nyState.count !== lastCountdownNum) {
+      lastCountdownNum = nyState.count;
+      const cx = W * 0.5, cy = H * 0.36;
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * Math.PI * 2, spd = 45 + Math.random() * 95;
+        fwParticles.push({
+          x: cx, y: cy, px: cx, py: cy,
+          vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+          life: 0.55, max: 0.55, hue: 44 + Math.random() * 14, sat: 100, light: 78,
+          drag: 0.94, grav: 90, twinkle: true, size: 1.8,
+        });
+      }
+    }
+  } else {
+    lastCountdownNum = null;
+  }
+
+  // 剛跨過午夜的瞬間：齊發開場煙火！
+  if (nyState.phase === 'celebration' && lastNyPhase !== 'celebration') {
+    for (let i = 0; i < 5; i++) {
+      launchFirework(W * (0.18 + i * 0.16), H * (0.18 + (i % 2) * 0.1));
+    }
+  }
+  if (nyState.phase === 'celebration') {
+    const rate = nyState.elapsed < 20 ? 1.8 : 0.95;
+    if (Math.random() < dt * rate) launchFirework();
+  } else if (nyState.phase === 'newyear_day') {
+    if (Math.random() < dt / 25) launchFirework();
+  }
+
+  lastNyPhase = nyState.phase;
+  updateHud(nyState);
+  updateFireworks(dt);
+}
+
 function update(dt, t) {
   updateSanta(dt);
+  updateNewYear(dt);
   const wind = Math.sin(t * 0.07) * 25;
   for (const f of flakes) {
     f.y += f.vy * dt;
@@ -166,6 +433,7 @@ cv.addEventListener('pointerdown', (e) => {
   else if (tool === 'move') grab(x, y);
   else if (tool === 'tree') trees.push({ x, y: surface(x), h: 120 + Math.random() * 70, grow: 0.05, orns: [], star: false });
   else if (tool === 'decorate') decorate(x, y);
+  else if (tool === 'firework') launchFirework(x, y);
   cv.setPointerCapture(e.pointerId);
 });
 cv.addEventListener('pointermove', (e) => {
@@ -186,6 +454,7 @@ const TIPS = {
   move: '拖動雪人、雪球或聖誕樹',
   tree: '點一下種一棵聖誕樹',
   decorate: '點聖誕樹掛彩球，點樹頂放星星',
+  firework: '點天空任何地方發射跨年煙火',
 };
 const TOOLS = Object.keys(TIPS);
 let keys = { ...DEFAULT_KEYS }; // keys.js；在設定視窗改了會從 Rust 推過來
@@ -199,6 +468,12 @@ function applyKeys(k) {
   keys = { ...DEFAULT_KEYS, ...k };
   for (const btn of document.querySelectorAll('#toolbar button')) btn.querySelector('kbd').textContent = prettyKey(keys[btn.dataset.tool]);
   setTool(tool);
+}
+function applySettings(s) {
+  if (!s) return;
+  if (s.keys) applyKeys(s.keys);
+  if (typeof s.timezone === 'string' && s.timezone) nyTimezone = s.timezone;
+  if (typeof s.new_year_enabled === 'boolean') nyEnabled = s.new_year_enabled;
 }
 for (const btn of document.querySelectorAll('#toolbar button')) btn.addEventListener('click', () => setTool(btn.dataset.tool));
 setTool('roll');
@@ -221,13 +496,19 @@ addEventListener('keydown', (e) => {
 });
 
 if (T) {
-  T.core.invoke('get_settings').then((s) => applyKeys(s.keys));
-  T.event.listen('settings', (e) => applyKeys(e.payload.keys));
+  T.core.invoke('get_settings').then((s) => applySettings(s));
+  T.event.listen('settings', (e) => applySettings(e.payload));
   T.event.listen('build-mode', (e) => setBuilding(e.payload));
-  T.event.listen('clear', () => { ground.fill(0); balls = []; trees = []; });
+  T.core.invoke('is_dev').then((dev) => {
+    if (dev) T.event.listen('preview-new-year', () => startNewYearPreview());
+  });
+  T.event.listen('clear', () => { ground.fill(0); balls = []; trees = []; rockets = []; fwParticles = []; nyPreview = null; });
 } else {
-  // 在一般瀏覽器裡開 index.html 測試：按 B 切換堆雪人模式
-  addEventListener('keydown', (e) => { if (e.key === 'b') setBuilding(!building); });
+  // 在一般瀏覽器裡開 index.html 測試：按 B 切換堆雪人模式，按 N 預覽跨年倒數
+  addEventListener('keydown', (e) => {
+    if (e.key === 'b') setBuilding(!building);
+    else if (e.key === 'n') startNewYearPreview();
+  });
 }
 
 // ---- 聖誕老人：偶爾乘著麋鹿雪橇飛過天空，留下一道光 ----
@@ -269,6 +550,97 @@ function drawSparks() {
     dot(p.x, p.y, 0.6 + 1.4 * a, `hsla(${p.hue}, 100%, 90%, ${a})`);
   }
   ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawFireworks(time) {
+  if (!rockets.length && !fwParticles.length) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const r of rockets) {
+    dot(r.x, r.y, 4.5, `hsla(${r.hue}, 100%, 75%, .45)`);
+    dot(r.x, r.y, 2, '#fff9e6');
+  }
+  ctx.lineCap = 'round';
+  for (const p of fwParticles) {
+    let a = Math.max(0, p.life / p.max);
+    if (p.twinkle && a < 0.45) a *= 0.35 + 0.65 * Math.abs(Math.sin(time * 28 + p.hue));
+    ctx.strokeStyle = `hsla(${p.hue}, ${p.sat}%, ${p.light}%, ${a * 0.78})`;
+    ctx.lineWidth = Math.max(0.8, p.size * a);
+    ctx.beginPath();
+    ctx.moveTo(p.px, p.py);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    dot(p.x, p.y, Math.max(0.6, p.size * 0.65 * a), `hsla(${p.hue}, 100%, 92%, ${a})`);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawNewYearOverlay(time) {
+  if (nyState.phase === 'countdown') {
+    const cx = W * 0.5, cy = H * 0.36;
+    const pop = 1 + 0.22 * (nyState.frac ** 2);
+    const numSize = Math.round(Math.min(W, H) * 0.22);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pop, pop);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${numSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.shadowColor = 'rgba(255, 195, 60, .85)';
+    ctx.shadowBlur = 34;
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(20, 28, 48, .55)';
+    ctx.strokeText(String(nyState.count), 0, 0);
+    const g = ctx.createLinearGradient(0, -numSize * 0.5, 0, numSize * 0.5);
+    g.addColorStop(0, '#fffdf0');
+    g.addColorStop(0.55, '#ffe082');
+    g.addColorStop(1, '#ff9f43');
+    ctx.fillStyle = g;
+    ctx.fillText(String(nyState.count), 0, 0);
+    ctx.restore();
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 18px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.shadowColor = 'rgba(0, 0, 0, .65)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = 'rgba(255, 246, 214, .95)';
+    ctx.fillText(`即將迎接 ${nyState.targetYear} · ${nyState.timeZone}`, cx, cy + numSize * 0.62);
+    ctx.restore();
+    return;
+  }
+
+  if (nyState.phase === 'celebration' && nyState.elapsed < 22) {
+    const e = nyState.elapsed;
+    const alpha = e < 0.8 ? e / 0.8 : e > 18 ? Math.max(0, (22 - e) / 4) : 1;
+    const floatY = Math.sin(time * 2.2) * 5;
+    const cx = W * 0.5, cy = H * 0.34 + floatY;
+    const titleSize = Math.round(Math.max(34, Math.min(W * 0.068, 76)));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${titleSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.shadowColor = 'rgba(255, 185, 45, .8)';
+    ctx.shadowBlur = 28;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(18, 24, 42, .65)';
+    const title = `HAPPY NEW YEAR ${nyState.targetYear}`;
+    ctx.strokeText(title, cx, cy);
+    const g = ctx.createLinearGradient(0, cy - titleSize * 0.5, 0, cy + titleSize * 0.5);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.5, '#ffe58f');
+    g.addColorStop(1, '#ff9f43');
+    ctx.fillStyle = g;
+    ctx.fillText(title, cx, cy);
+
+    ctx.font = `600 ${Math.round(titleSize * 0.38)}px system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif`;
+    ctx.shadowColor = 'rgba(0, 0, 0, .7)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#fff9e6';
+    ctx.fillText(`✨ 新年快樂 · ${nyState.timeZone} ✨`, cx, cy + titleSize * 0.78);
+    ctx.restore();
+  }
 }
 
 function drawReindeer(x, y, t, red) {
@@ -414,10 +786,15 @@ function drawTree(t, time) {
 
 function draw(time = 0) {
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255, 255, 255, .9)';
-  for (const f of flakes) { ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill(); }
+  const festive = nyState.phase === 'celebration' || nyState.phase === 'newyear_day';
+  for (const f of flakes) {
+    ctx.fillStyle = festive && f.gold ? 'rgba(255, 232, 165, .92)' : 'rgba(255, 255, 255, .9)';
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+  }
+  drawFireworks(time);
   drawSparks();
   if (santa) drawSanta(time);
+  drawNewYearOverlay(time);
   drawGround();
   for (const t of trees) drawTree(t, time);
   for (const b of balls) drawBall(b);

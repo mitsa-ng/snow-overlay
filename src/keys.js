@@ -1,7 +1,7 @@
 // 快捷鍵：存成 Tauri global-shortcut 認得的格式，例如 "Alt+Shift+B"
 const DEFAULT_KEYS = {
   build: 'Alt+Shift+B', clear: 'Alt+Shift+C', settings: 'Alt+Shift+O',
-  roll: '1', move: '2', tree: '3', decorate: '4', exit: 'Escape',
+  roll: '1', move: '2', tree: '3', decorate: '4', firework: '5', exit: 'Escape',
 };
 const IS_MAC = /Mac/.test(navigator.userAgent);
 
